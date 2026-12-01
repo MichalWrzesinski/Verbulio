@@ -26,7 +26,7 @@ internal sealed class RegistrationConfirmationDelivery(
         {
             try
             {
-                if (await store.IssueAsync(accountId, stoppingToken, EmailConfirmationStore.MinimumSendInterval) is { } issue &&
+                if (await store.IssueAsync(accountId, stoppingToken, initialOnly: true) is { } issue &&
                     await mail.SendAsync(issue, stoppingToken) != MailSubmission.Accepted)
                 {
                     AccountSecurityEvents.RegistrationConfirmationUnconfirmed(logger);
