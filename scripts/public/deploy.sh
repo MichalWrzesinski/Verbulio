@@ -2,6 +2,14 @@
 set -euo pipefail
 
 [[ $# == 3 && "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^[0-9a-f]{64}$ ]] || exit 2
+brevo_key=
+if [[ ! -t 0 ]]; then
+  IFS= read -r brevo_key || true
+fi
+if [[ -n "$brevo_key" && ! "$brevo_key" =~ ^[[:graph:]]+$ ]]; then
+  printf 'Invalid Brevo key format.\n' >&2
+  exit 2
+fi
 archive="$(realpath "$1")"
 revision="$2"
 source_dir="$(dirname "$archive")"
@@ -40,12 +48,18 @@ engine=(docker --host unix:///var/run/docker.sock)
 database=verbulio-staging-postgres
 database_image=postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 
+pointer="$(mktemp -d .promote.XXXXXX)"
+trap 'rm -rf -- "$pointer"' EXIT
+active_env="$root/staging-app.env"
+selected_env="$active_env"
+rollback_env="$active_env"
+
 site_environment() {
   local selected="$1"
   site_env=(-e ASPNETCORE_ENVIRONMENT=Public)
   if [[ -f "$selected/RUNTIME" ]]; then
-    [[ "$(cat "$selected/RUNTIME")" == Staging && -f staging-app.env ]] || return 1
-    site_env=(--env-file "$root/staging-app.env" --mount "type=bind,source=$root/keys,target=/keys")
+    [[ "$(cat "$selected/RUNTIME")" == Staging && -f "$selected_env" ]] || return 1
+    site_env=(--env-file "$selected_env" --mount "type=bind,source=$root/keys,target=/keys")
   fi
 }
 
@@ -57,12 +71,20 @@ prepare_staging() {
   fi
   local password
   password="$(cat staging-password)"
+  selected_env="$root/$pointer/staging-app.env"
   {
     printf 'ASPNETCORE_ENVIRONMENT=Staging\nLearningKeyDirectory=/keys\n'
     printf 'ConnectionStrings__StagingLearning=Host=127.0.0.1;Port=55448;Database=verbulio_staging;Username=verbulio_staging;Password=%s\n' "$password"
     printf 'ConnectionStrings__StagingDeletionJournal=Host=127.0.0.1;Port=55448;Database=verbulio_staging_deletions;Username=verbulio_staging;Password=%s\n' "$password"
-  } > staging-app.env.tmp
-  mv -T staging-app.env.tmp staging-app.env
+    if [[ -n "$brevo_key" ]]; then
+      printf 'EmailConfirmation__SendEnabled=true\n'
+      printf 'EmailConfirmation__BrevoApiKey=%s\n' "$brevo_key"
+      printf 'EmailConfirmation__Sender=verbulio@gitpush.app\n'
+      printf 'EmailConfirmation__PageUrl=https://verbulio.gitpush.app/potwierdz-adres\n'
+      printf 'PasswordReset__SendEnabled=true\n'
+      printf 'PasswordReset__PageUrl=https://verbulio.gitpush.app/nowe-haslo\n'
+    fi
+  } > "$selected_env"
   if ! "${engine[@]}" container inspect "$database" >/dev/null 2>&1; then
     "${engine[@]}" run -d --name "$database" --restart unless-stopped --memory 192m \
       -p 127.0.0.1:55448:5432 --mount type=volume,source=verbulio-staging-data,target=/var/lib/postgresql \
@@ -143,14 +165,38 @@ if [[ -L current-release ]]; then
   previous="$(readlink current-release)"
   [[ "$previous" =~ ^/srv/Verbulio/\.runtime/releases/[0-9a-f]{40}-[0-9a-f]{64}$ && -d "$previous" ]]
 fi
-pointer="$(mktemp -d .promote.XXXXXX)"
-trap 'rm -rf -- "$pointer"' EXIT
 ln -s -- "$release" "$pointer/current-release"
-if start "$release" && healthy https://verbulio.gitpush.app/health "$revision" && mv -T -- "$pointer/current-release" current-release; then
+promote() {
+  if [[ "$selected_env" != "$active_env" ]]; then
+    if [[ -f "$active_env" ]]; then
+      cp -p -- "$active_env" "$pointer/previous-app.env" || return 1
+    fi
+    mv -T -- "$selected_env" "$active_env" || return 1
+    if ! mv -T -- "$pointer/current-release" current-release; then
+      if [[ -f "$pointer/previous-app.env" ]]; then
+        if ! mv -T -- "$pointer/previous-app.env" "$active_env"; then
+          rollback_env="$root/$pointer/previous-app.env"
+          trap - EXIT
+          printf 'Could not restore the active environment. Using the retained private backup for rollback.\n' >&2
+        fi
+      elif ! rm -f -- "$active_env"; then
+        rollback_env=
+        printf 'Could not remove the unpromoted staging environment.\n' >&2
+      fi
+      return 1
+    fi
+  else
+    mv -T -- "$pointer/current-release" current-release || return 1
+  fi
+  return 0
+}
+
+if start "$release" && healthy https://verbulio.gitpush.app/health "$revision" && promote; then
   printf 'Public release %s is healthy through public HTTPS.\n' "$revision"
   exit 0
 fi
 printf 'Public candidate failed verification or promotion.\n' >&2
+selected_env="$rollback_env"
 if [[ -n "$previous" ]] && start "$previous"; then
   previous_revision="${previous##*/}"
   previous_revision="${previous_revision%%-*}"
