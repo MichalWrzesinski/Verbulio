@@ -46,6 +46,12 @@ export const learningRoutes: Routes = [
       import('./local-email-confirmation').then((module) => module.LocalEmailConfirmation),
   },
   {
+    path: 'nie-pamietam-hasla',
+    title: 'Nie pamiętam hasła · Verbulio',
+    loadComponent: () =>
+      import('./local-password-reset-request').then((module) => module.LocalPasswordResetRequest),
+  },
+  {
     path: 'nowe-haslo',
     title: 'Ustaw nowe hasło · Verbulio',
     loadComponent: () =>
