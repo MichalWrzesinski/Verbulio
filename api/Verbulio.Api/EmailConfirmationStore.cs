@@ -7,6 +7,7 @@ internal sealed record EmailConfirmationIssue(string Email, string Token);
 internal sealed class EmailConfirmationStore(NpgsqlDataSource dataSource, TimeProvider timeProvider)
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
+    internal static readonly TimeSpan MinimumSendInterval = TimeSpan.FromMinutes(1);
 
     internal async Task<EmailConfirmationIssue?> IssueAsync(Guid accountId, CancellationToken cancellationToken,
         TimeSpan minimumInterval = default)

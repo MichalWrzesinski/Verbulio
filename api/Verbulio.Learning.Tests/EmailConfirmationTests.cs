@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Verbulio.Api;
 using Verbulio.Learning.Placement;
@@ -75,6 +76,7 @@ public sealed class EmailConfirmationTests
             Assert.True(row.IsDBNull(2));
             Assert.Null(await store.IssueAsync(peer, default));
 
+            await ExerciseRegistrationDeliveryAsync(dataSource, store);
             await ExerciseSendEndpointAsync(dataSource, store, clock);
             await ExercisePasswordResetAsync(dataSource, clock);
         }
@@ -82,6 +84,42 @@ public sealed class EmailConfirmationTests
         {
             await using var drop = admin.CreateCommand($"DROP SCHEMA {schema} CASCADE");
             await drop.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static async Task ExerciseRegistrationDeliveryAsync(NpgsqlDataSource dataSource, EmailConfirmationStore store)
+    {
+        var registered = await CreateAccountAsync(dataSource, "registered@example.invalid");
+        var next = await CreateAccountAsync(dataSource, "next@example.invalid");
+        var captured = new ConcurrentQueue<TransactionalMail>();
+        var nextDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mail = new ConfirmationMail(new Uri("https://example.invalid/potwierdz-adres"), (message, _) =>
+        {
+            captured.Enqueue(message);
+            if (message.Recipient == "next@example.invalid")
+            {
+                nextDelivered.TrySetResult();
+            }
+            return Task.FromResult(MailSubmission.Rejected);
+        });
+        using var worker = new RegistrationConfirmationDelivery(store, mail,
+            NullLogger<RegistrationConfirmationDelivery>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        worker.Enqueue(registered);
+        worker.Enqueue(registered);
+        worker.Enqueue(next);
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await nextDelivered.Task.WaitAsync(timeout.Token);
+            Assert.Collection(captured,
+                message => Assert.Equal("registered@example.invalid", message.Recipient),
+                message => Assert.Equal("next@example.invalid", message.Recipient));
+            Assert.Null(await store.IssueAsync(registered, timeout.Token, EmailConfirmationStore.MinimumSendInterval));
+        }
+        finally
+        {
+            await worker.StopAsync(timeout.Token);
         }
     }
 

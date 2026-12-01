@@ -25,4 +25,10 @@ internal static partial class AccountSecurityEvents
 
     [LoggerMessage(8107, LogLevel.Warning, "Password reset delivery queue full")]
     internal static partial void PasswordResetQueueFull(ILogger logger);
+
+    [LoggerMessage(8108, LogLevel.Warning, "Registration confirmation delivery unconfirmed")]
+    internal static partial void RegistrationConfirmationUnconfirmed(ILogger logger);
+
+    [LoggerMessage(8109, LogLevel.Warning, "Registration confirmation queue full")]
+    internal static partial void RegistrationConfirmationQueueFull(ILogger logger);
 }
