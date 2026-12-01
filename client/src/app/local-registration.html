@@ -21,6 +21,10 @@
     @if (account()) {
       <h1 #heading class="h1" tabindex="-1">Konto zostało utworzone</h1>
       <p class="lead">Zapisany poziom początkowy to {{ account()?.startingLevel }}.</p>
+      <p class="small">
+        Sprawdź skrzynkę. Jeśli nie masz linku potwierdzającego, po zalogowaniu możesz poprosić o
+        niego w ustawieniach.
+      </p>
       <a class="key btn btn--primary" routerLink="/logowanie">Zaloguj się</a>
     } @else if (cannotRegister()) {
       <h1 #heading class="h1" tabindex="-1">Najpierw ukończ test</h1>
@@ -33,7 +37,9 @@
         <form class="form" (submit)="submit($event)">
           <div class="field">
             <label class="fld-l" for="email">Adres <span class="nw">e-mail</span></label>
-            <span class="fld-h" id="email-h">Użyj adresu testowego w tej wersji.</span>
+            <span class="fld-h" id="email-h"
+              >Na ten adres możesz otrzymać link potwierdzający.</span
+            >
             <div class="inp-box">
               <input
                 #emailInput

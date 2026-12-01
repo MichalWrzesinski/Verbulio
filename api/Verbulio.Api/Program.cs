@@ -217,7 +217,7 @@ MapLearningSessions(learning.MapGroup("/sessions").RequireAuthorization(), accou
 app.MapLocalPlacement();
 
 var registrationEndpoint = app.MapPost("/api/v1/local-registration/accounts", async (
-    RegistrationRequest data, ClaimsPrincipal user, RegistrationStore store, CancellationToken cancellationToken) =>
+    RegistrationRequest data, HttpContext http, ClaimsPrincipal user, RegistrationStore store, CancellationToken cancellationToken) =>
 {
     var registration = AccountRegistration.FromRequest(data);
     if (registration is null)
@@ -226,9 +226,17 @@ var registrationEndpoint = app.MapPost("/api/v1/local-registration/accounts", as
     }
 
     var account = await store.RegisterAsync(Owner(user), registration, cancellationToken);
-    return account is null
-        ? Problem(409, "registration_unavailable", "Nie udało się utworzyć konta z tymi danymi.")
-        : Results.Json(account, statusCode: StatusCodes.Status201Created);
+    if (account is null)
+    {
+        return Problem(409, "registration_unavailable", "Nie udało się utworzyć konta z tymi danymi.");
+    }
+
+    if (http.Request.IsHttps)
+    {
+        http.RequestServices.GetService<RegistrationConfirmationDelivery>()?.Enqueue(account.Id);
+    }
+
+    return Results.Json(account, statusCode: StatusCodes.Status201Created);
 }).RequireAuthorization().AddEndpointFilter(RequireLocalClient);
 if (staging) registrationEndpoint.RequireRateLimiting(accountLinkLimit);
 

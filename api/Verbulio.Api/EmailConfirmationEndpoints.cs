@@ -32,6 +32,9 @@ internal static class EmailConfirmationEndpoints
             var transport = provider.GetRequiredService<BrevoMailSender>();
             return new ConfirmationMail(page, transport.SendAsync);
         });
+        services.AddSingleton<RegistrationConfirmationDelivery>();
+        services.AddHostedService<RegistrationConfirmationDelivery>(provider =>
+            provider.GetRequiredService<RegistrationConfirmationDelivery>());
     }
 
     internal static void MapEmailConfirmation(this RouteGroupBuilder account, AuthorizeAttribute accountOnly,
@@ -54,7 +57,7 @@ internal static class EmailConfirmationEndpoints
             }
 
             var owner = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-            var issue = await store.IssueAsync(owner, cancellationToken, TimeSpan.FromMinutes(1));
+            var issue = await store.IssueAsync(owner, cancellationToken, EmailConfirmationStore.MinimumSendInterval);
             if (issue is null)
             {
                 return Results.Accepted();

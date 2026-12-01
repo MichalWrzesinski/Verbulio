@@ -7,9 +7,10 @@ internal sealed record EmailConfirmationIssue(string Email, string Token);
 internal sealed class EmailConfirmationStore(NpgsqlDataSource dataSource, TimeProvider timeProvider)
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
+    internal static readonly TimeSpan MinimumSendInterval = TimeSpan.FromMinutes(1);
 
     internal async Task<EmailConfirmationIssue?> IssueAsync(Guid accountId, CancellationToken cancellationToken,
-        TimeSpan minimumInterval = default)
+        TimeSpan minimumInterval = default, bool initialOnly = false)
     {
         var token = AccountLinkToken.Create();
         var expiresAt = timeProvider.GetUtcNow() + Lifetime;
@@ -17,13 +18,14 @@ internal sealed class EmailConfirmationStore(NpgsqlDataSource dataSource, TimePr
             UPDATE accounts
             SET email_confirmation_digest = $1, email_confirmation_expires_at = $2
             WHERE id = $3 AND email_confirmed_at IS NULL
-                AND (email_confirmation_expires_at IS NULL OR email_confirmation_expires_at <= $4)
+                AND (email_confirmation_expires_at IS NULL OR (NOT $5 AND email_confirmation_expires_at <= $4))
             RETURNING email
             """);
         command.Parameters.AddWithValue(AccountLinkToken.Digest(token));
         command.Parameters.AddWithValue(expiresAt);
         command.Parameters.AddWithValue(accountId);
         command.Parameters.AddWithValue(expiresAt - minimumInterval);
+        command.Parameters.AddWithValue(initialOnly);
         return await command.ExecuteScalarAsync(cancellationToken) is string email
             ? new EmailConfirmationIssue(email, token)
             : null;
