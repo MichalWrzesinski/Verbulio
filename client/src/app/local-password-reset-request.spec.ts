@@ -40,7 +40,8 @@ describe('Password reset requests', () => {
     const request = requests.expectOne({ method: 'POST', url: endpoint });
     expect(request.request.headers.get('X-Verbulio-Client')).toBe('local-learning');
     expect(request.request.body).toEqual({ email: field.value });
-    request.flush(null, { status: 202, statusText: 'Accepted' });
+    expect(request.request.responseType).toBe('text');
+    request.flush('Accepted', { status: 202, statusText: 'Accepted' });
     fixture.detectChanges();
 
     expect(page.querySelector('h1')?.textContent).toBe('Sprawdź skrzynkę');

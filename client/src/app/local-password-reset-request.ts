@@ -44,7 +44,7 @@ export class LocalPasswordResetRequest {
       .post(
         `${accountEndpoint}/password-reset/request`,
         { email: field.value.trim() },
-        { ...accountRequestOptions, observe: 'response' },
+        { ...accountRequestOptions, observe: 'response', responseType: 'text' },
       )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
