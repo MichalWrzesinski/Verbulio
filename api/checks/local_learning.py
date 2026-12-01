@@ -565,6 +565,12 @@ def exercise_email_confirmation(container, owner, anonymous, account, other_acco
 
 
 def exercise_password_reset(container, anonymous, account_browser, account, email):
+    request_path = ACCOUNT + "/password-reset/request"
+    address = {"email": email}
+    anonymous.request(request_path, 403, "POST", address, include_local_client=False)
+    for candidate in (address, {"email": "unknown-reset@example.invalid"}):
+        assert anonymous.request(request_path, 503, "POST", candidate)["code"] == "password_reset_delivery_unavailable"
+
     path = ACCOUNT + "/password-reset/complete"
     token = uuid.uuid4().hex + uuid.uuid4().hex[:11]
     digest = hashlib.sha256(token.encode()).hexdigest()
