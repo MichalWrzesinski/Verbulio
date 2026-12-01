@@ -57,6 +57,32 @@ internal sealed class PasswordResetDelivery(PasswordResetQueue queue, PasswordRe
         services.AddHostedService<PasswordResetDelivery>();
     }
 
+    internal static IResult Request(PasswordResetEmailRequest data, HttpContext context,
+        ILogger<PasswordResetDelivery> logger)
+    {
+        var email = data.Email?.Trim();
+        if (email is null or { Length: 0 or > 254 } || email.Contains('\0'))
+        {
+            return Problem(400, "invalid_reset_email", "Podaj poprawny adres e-mail.");
+        }
+
+        var queue = context.RequestServices.GetService<PasswordResetQueue>();
+        if (queue is null)
+        {
+            return Problem(503, "password_reset_delivery_unavailable", "Wysyłka linków do zmiany hasła jest chwilowo niedostępna.");
+        }
+
+        if (!queue.TrySubmit(email))
+        {
+            AccountSecurityEvents.PasswordResetQueueFull(logger);
+        }
+
+        return Results.Accepted();
+    }
+
+    private static IResult Problem(int status, string code, string title) =>
+        Results.Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?> { ["code"] = code });
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (var email in queue.ReadAsync(stoppingToken))

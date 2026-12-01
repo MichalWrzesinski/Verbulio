@@ -245,19 +245,8 @@ var account = app.MapGroup("/api/v1/local-account")
         : ValueTask.FromResult<object?>(Problem(400, "secure_connection_required", "Wymagane jest połączenie HTTPS.")));
 var accountOnly = new AuthorizeAttribute { AuthenticationSchemes = accountScheme };
 account.MapEmailConfirmation(accountOnly, accountLinkLimit, RequireLocalClient);
-account.MapPost("/password-reset/request", (PasswordResetEmailRequest data, HttpContext context) =>
-{
-    var email = data.Email?.Trim();
-    if (email is null or { Length: 0 or > 254 } || email.Contains('\0'))
-    {
-        return Problem(400, "invalid_reset_email", "Podaj poprawny adres e-mail.");
-    }
-
-    var queue = context.RequestServices.GetService<PasswordResetQueue>();
-    return queue is not null && queue.TrySubmit(email)
-        ? Results.Accepted()
-        : Problem(503, "password_reset_delivery_unavailable", "Wysyłka linków do zmiany hasła jest chwilowo niedostępna.");
-}).RequireRateLimiting(accountLinkLimit).AddEndpointFilter(RequireLocalClient);
+account.MapPost("/password-reset/request", PasswordResetDelivery.Request)
+    .RequireRateLimiting(accountLinkLimit).AddEndpointFilter(RequireLocalClient);
 account.MapPost("/password-reset/complete", async (PasswordResetRequest request, PasswordResetStore store,
     ILogger<PasswordResetStore> logger, CancellationToken cancellationToken) =>
 {
