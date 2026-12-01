@@ -191,7 +191,10 @@ export class LocalLearningSettings {
         },
         error: (error: unknown) => {
           this.confirmationPending.set(false);
-          if (this.showSignIn(error)) return;
+          if (this.showSignIn(error)) {
+            this.focusHeading();
+            return;
+          }
           this.confirmationError.set(
             error instanceof HttpErrorResponse && error.status === 429
               ? 'Za dużo prób. Spróbuj ponownie za chwilę.'

@@ -342,7 +342,9 @@ def exercise_account_learning(owner, other, anonymous, login, account, other_ema
     contact_path = ACCOUNT + "/settings/account"
     guest.request(contact_path, 401)
     anonymous.request(contact_path, 401)
-    contact = {"email": login["email"].lower(), "deletionAvailable": deletion_available}
+    contact = {
+        "email": login["email"].lower(), "emailConfirmed": False, "deletionAvailable": deletion_available,
+    }
     assert owner.request(contact_path) == contact
     assert owner.request(contact_path + "?ownerId=" + other_account["id"]) == contact
     settings_path = ACCOUNT + "/settings/learning"
@@ -399,7 +401,9 @@ def exercise_account_learning(owner, other, anonymous, login, account, other_ema
     peer_login = {field: peer_registration[field] for field in ("email", "password")}
     assert peer.request(ACCOUNT + "/login", 200, "POST", peer_login) == peer_account
     assert peer.request(profile_path) == fresh_profile
-    assert peer.request(contact_path) == {"email": peer_registration["email"], "deletionAvailable": deletion_available}
+    assert peer.request(contact_path) == {
+        "email": peer_registration["email"], "emailConfirmed": False, "deletionAvailable": deletion_available,
+    }
     assert peer.request(settings_path) == disabled
     assert peer.request(settings_path, 200, "PUT", disabled) == disabled
     assert owner.request(settings_path) == enabled
@@ -534,7 +538,7 @@ def exercise_account_export(command, env, directory, account, email, other_accou
     assert not list(Path(directory).glob(".verbulio-export-*.tmp"))
 
 
-def exercise_email_confirmation(container, owner, anonymous, account, other_account):
+def exercise_email_confirmation(container, owner, other, anonymous, account, other_account):
     endpoint = ACCOUNT + "/email-confirmation"
     anonymous.request(endpoint + "/send", 401, "POST")
     owner.request(endpoint + "/send", 403, "POST", include_local_client=False)
@@ -561,6 +565,9 @@ def exercise_email_confirmation(container, owner, anonymous, account, other_acco
     assert anonymous.request(path, 400, "POST", payload)["code"] == "invalid_confirmation_token"
     assert sql(f"SELECT email_confirmed_at IS NOT NULL FROM accounts WHERE id = '{owner_id}'") == "t"
     assert sql(f"SELECT email_confirmed_at IS NULL FROM accounts WHERE id = '{peer_id}'") == "t"
+    contact = ACCOUNT + "/settings/account"
+    assert owner.request(contact)["emailConfirmed"] is True
+    assert other.request(contact)["emailConfirmed"] is False
     print("Account confirmation HTTPS endpoint, replay rejection and disabled delivery passed.")
 
 
@@ -762,7 +769,7 @@ basicConstraints = critical,CA:TRUE
                                           bool(env.get("ConnectionStrings__AccountDeletionJournal", "").strip()))
                 exercise_account_export(command, env, directory, account, email, other_account, other_email)
                 if container := env.get("VERBULIO_POSTGRES_CONTAINER"):
-                    exercise_email_confirmation(container, owner, anonymous, account, other_account)
+                    exercise_email_confirmation(container, owner, other, anonymous, account, other_account)
                 assert owner.request(resource) == accepted["session"]
                 assert owner.request(resource + "/answers", 200, "POST", submission, key) == accepted
 

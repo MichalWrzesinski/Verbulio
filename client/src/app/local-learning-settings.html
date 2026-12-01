@@ -132,11 +132,11 @@
                     {{ confirmationPending() ? 'Wysyłam…' : 'Wyślij link potwierdzający' }}
                   </button>
                 </aside>
-                @if (confirmationAccepted()) {
-                  <p class="small" role="status">
+                <p class="small" role="status">
+                  @if (confirmationAccepted()) {
                     Przyjęliśmy prośbę. Sprawdź skrzynkę i folder spam.
-                  </p>
-                }
+                  }
+                </p>
                 @if (confirmationError()) {
                   <p class="fb fb--bad" role="alert">{{ confirmationError() }}</p>
                 }
