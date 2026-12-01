@@ -19,4 +19,10 @@ internal static partial class AccountSecurityEvents
 
     [LoggerMessage(8105, LogLevel.Warning, "Account link rate limit reached")]
     internal static partial void AccountLinkLimited(ILogger logger);
+
+    [LoggerMessage(8106, LogLevel.Warning, "Password reset delivery unconfirmed")]
+    internal static partial void PasswordResetDeliveryUnconfirmed(ILogger logger);
+
+    [LoggerMessage(8107, LogLevel.Warning, "Password reset delivery queue full")]
+    internal static partial void PasswordResetQueueFull(ILogger logger);
 }

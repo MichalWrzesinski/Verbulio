@@ -48,6 +48,7 @@ if (!string.IsNullOrWhiteSpace(journalConnection))
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddEmailConfirmation(builder.Configuration);
 builder.Services.AddSingleton<PasswordResetStore>();
+PasswordResetDelivery.Configure(builder.Services, builder.Configuration);
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<AccountSettingsStore>();
 builder.Services.AddSingleton<GuestPlacementStore>();
@@ -244,6 +245,8 @@ var account = app.MapGroup("/api/v1/local-account")
         : ValueTask.FromResult<object?>(Problem(400, "secure_connection_required", "Wymagane jest połączenie HTTPS.")));
 var accountOnly = new AuthorizeAttribute { AuthenticationSchemes = accountScheme };
 account.MapEmailConfirmation(accountOnly, accountLinkLimit, RequireLocalClient);
+account.MapPost("/password-reset/request", PasswordResetDelivery.Request)
+    .RequireRateLimiting(accountLinkLimit).AddEndpointFilter(RequireLocalClient);
 account.MapPost("/password-reset/complete", async (PasswordResetRequest request, PasswordResetStore store,
     ILogger<PasswordResetStore> logger, CancellationToken cancellationToken) =>
 {
