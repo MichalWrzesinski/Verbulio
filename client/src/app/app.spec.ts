@@ -106,6 +106,51 @@ describe('Public navigation', () => {
     expect(harness.routeNativeElement?.querySelector('a[href="/prywatnosc/eksport"]')).toBeNull();
   });
 
+  it('allows an unconfirmed account to explicitly request a confirmation link', async () => {
+    const harness = await RouterTestingHarness.create('/ustawienia');
+    const requests = TestBed.inject(HttpTestingController);
+    requests.expectOne('/api/v1/local-account/settings/account').flush({
+      email: 'fixture@example.invalid',
+      emailConfirmed: false,
+      deletionAvailable: false,
+    });
+    requests.expectOne('/api/v1/local-account/settings/learning').flush({ autoAdvance: false });
+    harness.detectChanges();
+
+    const endpoint = '/api/v1/local-account/email-confirmation/send';
+    const button = harness.routeNativeElement?.querySelector<HTMLButtonElement>('.notice button');
+    expect(button?.textContent?.trim()).toBe('Wyślij link potwierdzający');
+    requests.expectNone(endpoint);
+    button?.click();
+    button?.click();
+    const send = requests.expectOne({ method: 'POST', url: endpoint });
+    expect(send.request.body).toBeNull();
+    expect(send.request.headers.get('X-Verbulio-Client')).toBe('local-learning');
+    send.flush(null, { status: 202, statusText: 'Accepted' });
+    harness.detectChanges();
+
+    expect(harness.routeNativeElement?.textContent).toContain('Przyjęliśmy prośbę');
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
+    button?.click();
+    requests.expectNone(endpoint);
+  });
+
+  it('shows confirmation status without offering delivery to an already confirmed account', async () => {
+    const harness = await RouterTestingHarness.create('/ustawienia');
+    const requests = TestBed.inject(HttpTestingController);
+    requests.expectOne('/api/v1/local-account/settings/account').flush({
+      email: 'fixture@example.invalid',
+      emailConfirmed: true,
+      deletionAvailable: false,
+    });
+    requests.expectOne('/api/v1/local-account/settings/learning').flush({ autoAdvance: false });
+    harness.detectChanges();
+
+    expect(harness.routeNativeElement?.textContent).toContain('Adres e-mail potwierdzony.');
+    expect(harness.routeNativeElement?.querySelector('.notice button')).toBeNull();
+    requests.expectNone('/api/v1/local-account/email-confirmation/send');
+  });
+
   it('removes the link secret and posts it only after confirmation', async () => {
     const token = 'a'.repeat(43);
     const harness = await RouterTestingHarness.create('/potwierdz-adres#token=' + token);
