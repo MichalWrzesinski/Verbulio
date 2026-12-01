@@ -10,7 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timer } from 'rxjs';
 import { Router, RouterLink } from '@angular/router';
 import { clearAccountLearningStorage } from './account-learning-storage';
 import {
@@ -69,6 +69,11 @@ export class LocalLearningSettings {
   protected readonly saved = signal(false);
   protected readonly email = signal<string | null>(null);
   protected readonly contactError = signal(false);
+  protected readonly emailConfirmed = signal<boolean | null>(null);
+  protected readonly confirmationPending = signal(false);
+  protected readonly confirmationCooldown = signal(false);
+  protected readonly confirmationAccepted = signal(false);
+  protected readonly confirmationError = signal('');
   protected readonly signingOut = signal(false);
   protected readonly logoutError = signal('');
   protected readonly deletionAvailable = signal(false);
@@ -126,20 +131,72 @@ export class LocalLearningSettings {
 
   protected loadContact(): void {
     this.email.set(null);
+    this.emailConfirmed.set(null);
     this.deletionAvailable.set(false);
     this.contactError.set(false);
     this.http
-      .get<{ email: string; deletionAvailable: boolean }>(`${accountEndpoint}/settings/account`, {
-        timeout: 10_000,
-      })
+      .get<{ email: string; emailConfirmed?: boolean; deletionAvailable: boolean }>(
+        `${accountEndpoint}/settings/account`,
+        {
+          timeout: 10_000,
+        },
+      )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ email, deletionAvailable }) => {
+        next: ({ email, emailConfirmed, deletionAvailable }) => {
           this.email.set(email);
+          this.emailConfirmed.set(emailConfirmed ?? null);
           this.deletionAvailable.set(deletionAvailable === true);
         },
         error: (error: unknown) => {
           if (!this.showSignIn(error)) this.contactError.set(true);
+        },
+      });
+  }
+
+  protected sendConfirmation(): void {
+    if (
+      !this.email() ||
+      this.emailConfirmed() !== false ||
+      this.signInRequired() ||
+      this.confirmationPending() ||
+      this.confirmationCooldown() ||
+      this.signingOut() ||
+      this.deleting()
+    )
+      return;
+
+    this.confirmationPending.set(true);
+    this.confirmationError.set('');
+    this.confirmationAccepted.set(false);
+    this.http
+      .post(`${accountEndpoint}/email-confirmation/send`, null, {
+        ...accountRequestOptions,
+        observe: 'response',
+        responseType: 'text',
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ status }) => {
+          this.confirmationPending.set(false);
+          if (status !== 202) {
+            this.confirmationError.set('Nie udało się potwierdzić przyjęcia prośby.');
+            return;
+          }
+          this.confirmationAccepted.set(true);
+          this.confirmationCooldown.set(true);
+          timer(60_000)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(() => this.confirmationCooldown.set(false));
+        },
+        error: (error: unknown) => {
+          this.confirmationPending.set(false);
+          if (this.showSignIn(error)) return;
+          this.confirmationError.set(
+            error instanceof HttpErrorResponse && error.status === 429
+              ? 'Za dużo prób. Spróbuj ponownie za chwilę.'
+              : 'Nie udało się potwierdzić przyjęcia prośby. Spróbuj ponownie za chwilę.',
+          );
         },
       });
   }

@@ -102,6 +102,47 @@
               <p class="kv">
                 <span>E-mail:&nbsp;</span><strong>{{ address }}</strong>
               </p>
+              @if (emailConfirmed() === false) {
+                <aside class="notice" aria-label="Potwierdzenie adresu e-mail">
+                  <p>
+                    <svg
+                      class="i"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <rect x="2.5" y="4.5" width="15" height="11" rx="2.5" />
+                      <path d="M3.5 6l6.5 5 6.5-5" />
+                    </svg>
+                    <span>Potwierdź adres <span class="nw">e-mail</span>.</span>
+                  </p>
+                  <button
+                    type="button"
+                    class="link"
+                    [attr.aria-disabled]="
+                      confirmationPending() || confirmationCooldown() || signingOut() || deleting()
+                    "
+                    (click)="sendConfirmation()"
+                  >
+                    {{ confirmationPending() ? 'Wysyłam…' : 'Wyślij link potwierdzający' }}
+                  </button>
+                </aside>
+                @if (confirmationAccepted()) {
+                  <p class="small" role="status">
+                    Przyjęliśmy prośbę. Sprawdź skrzynkę i folder spam.
+                  </p>
+                }
+                @if (confirmationError()) {
+                  <p class="fb fb--bad" role="alert">{{ confirmationError() }}</p>
+                }
+              } @else if (emailConfirmed() === true) {
+                <p class="small">Adres e-mail potwierdzony.</p>
+              }
               <a class="link" routerLink="/prywatnosc/eksport">Jak dostać kopię swoich danych</a>
             } @else if (contactError()) {
               <p role="alert">Nie udało się wczytać adresu e-mail.</p>
