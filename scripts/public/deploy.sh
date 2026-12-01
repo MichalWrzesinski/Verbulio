@@ -52,6 +52,7 @@ pointer="$(mktemp -d .promote.XXXXXX)"
 trap 'rm -rf -- "$pointer"' EXIT
 active_env="$root/staging-app.env"
 selected_env="$active_env"
+rollback_env="$active_env"
 
 site_environment() {
   local selected="$1"
@@ -173,9 +174,14 @@ promote() {
     mv -T -- "$selected_env" "$active_env" || return 1
     if ! mv -T -- "$pointer/current-release" current-release; then
       if [[ -f "$pointer/previous-app.env" ]]; then
-        mv -T -- "$pointer/previous-app.env" "$active_env"
-      else
-        rm -f -- "$active_env"
+        if ! mv -T -- "$pointer/previous-app.env" "$active_env"; then
+          rollback_env="$root/$pointer/previous-app.env"
+          trap - EXIT
+          printf 'Could not restore the active environment. Using the retained private backup for rollback.\n' >&2
+        fi
+      elif ! rm -f -- "$active_env"; then
+        rollback_env=
+        printf 'Could not remove the unpromoted staging environment.\n' >&2
       fi
       return 1
     fi
@@ -190,7 +196,7 @@ if start "$release" && healthy https://verbulio.gitpush.app/health "$revision" &
   exit 0
 fi
 printf 'Public candidate failed verification or promotion.\n' >&2
-selected_env="$active_env"
+selected_env="$rollback_env"
 if [[ -n "$previous" ]] && start "$previous"; then
   previous_revision="${previous##*/}"
   previous_revision="${previous_revision%%-*}"
