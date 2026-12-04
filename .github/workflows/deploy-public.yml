@@ -62,7 +62,8 @@ jobs:
       - name: Transfer the verified package and activate the staging site
         if: env.PUBLIC_REVISION != ''
         env:
-          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           PREVIEW_SSH_KEY: ${{ secrets.PREVIEW_SSH_KEY }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -76,9 +77,11 @@ jobs:
             printf 'Configure the dedicated PREVIEW_SSH_KEY secret first.\n' >&2
             exit 1
           fi
-          if [[ -n "$BREVO_API_KEY" && ! "$BREVO_API_KEY" =~ ^[[:graph:]]+$ ]]; then
-            printf 'BREVO_API_KEY must be a single line without whitespace.\n' >&2
-            exit 1
+          if [[ -n "$SMTP_USERNAME" || -n "$SMTP_PASSWORD" ]]; then
+            if [[ ! "$SMTP_USERNAME" =~ ^[[:graph:]]+$ || ! "$SMTP_PASSWORD" =~ ^[[:graph:]]+$ ]]; then
+              printf 'SMTP_USERNAME and SMTP_PASSWORD must both be single lines without whitespace.\n' >&2
+              exit 1
+            fi
           fi
           ssh_dir="$(mktemp -d)"
           trap 'rm -rf -- "$ssh_dir"' EXIT
@@ -97,5 +100,5 @@ jobs:
           [[ "$remote" =~ ^/srv/Verbulio/\.incoming\.[A-Za-z0-9]{8}$ ]]
           scp "${ssh_options[@]}" "$RUNNER_TEMP/verbulio-public.tar.gz" "$RUNNER_TEMP/SHA256SUMS" \
             scripts/public/{nginx-location.conf,deploy.sh} "$PUBLIC_HOST:$remote/"
-          printf '%s\n' "$BREVO_API_KEY" |
+          printf '%s\n' "$SMTP_USERNAME" "$SMTP_PASSWORD" |
             ssh "${ssh_options[@]}" "$PUBLIC_HOST" "bash '$remote/deploy.sh' '$remote/verbulio-public.tar.gz' '$PUBLIC_REVISION' '$INGRESS_SHA256' && rm -rf -- '$remote'"

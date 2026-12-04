@@ -1,4 +1,3 @@
-using System.Net.Mail;
 using System.Text.Encodings.Web;
 using System.Threading.Channels;
 using Npgsql;
@@ -19,19 +18,17 @@ internal sealed class PasswordResetQueue
         requests.Reader.ReadAllAsync(cancellationToken);
 }
 
-internal sealed class PasswordResetMail(Uri page, BrevoMailSender transport) : IDisposable
+internal sealed class PasswordResetMail(Uri page, Func<TransactionalMail, CancellationToken, Task<MailSubmission>> send)
 {
     internal Task<MailSubmission> SendAsync(PasswordResetIssue issue, CancellationToken cancellationToken)
     {
         var link = new UriBuilder(page) { Fragment = "token=" + Uri.EscapeDataString(issue.Token) }.Uri.AbsoluteUri;
         var safeLink = HtmlEncoder.Default.Encode(link);
-        return transport.SendAsync(new TransactionalMail(issue.Email, "Ustaw nowe hasło w Verbulio",
+        return send(new TransactionalMail(issue.Email, "Ustaw nowe hasło w Verbulio",
             $"Ustaw nowe hasło w Verbulio: {link}\n\nLink jest ważny przez 30 minut.",
             $"<p><a href=\"{safeLink}\">Ustaw nowe hasło w Verbulio</a></p><p>Link jest ważny przez 30 minut.</p>"),
             cancellationToken);
     }
-
-    public void Dispose() => transport.Dispose();
 }
 
 internal sealed class PasswordResetDelivery(PasswordResetQueue queue, PasswordResetStore store,
@@ -41,19 +38,16 @@ internal sealed class PasswordResetDelivery(PasswordResetQueue queue, PasswordRe
     {
         if (!configuration.GetValue<bool>("PasswordReset:SendEnabled")) return;
 
-        var key = configuration["EmailConfirmation:BrevoApiKey"];
-        var sender = configuration["EmailConfirmation:Sender"];
-        if (string.IsNullOrWhiteSpace(key) || key.Any(char.IsWhiteSpace)
-            || !MailAddress.TryCreate(sender, out var address) || address.Address != sender
-            || !Uri.TryCreate(configuration["PasswordReset:PageUrl"], UriKind.Absolute, out var page)
+        if (!Uri.TryCreate(configuration["PasswordReset:PageUrl"], UriKind.Absolute, out var page)
             || page.Scheme != Uri.UriSchemeHttps || page.Fragment.Length != 0
             || page.Query.Length != 0 || page.UserInfo.Length != 0)
         {
-            throw new InvalidOperationException("Configure the password reset HTTPS page and Brevo credentials.");
+            throw new InvalidOperationException("Configure the HTTPS password reset page URL.");
         }
 
         services.AddSingleton<PasswordResetQueue>();
-        services.AddSingleton(_ => new PasswordResetMail(page, new BrevoMailSender(key, address.Address)));
+        services.AddSingleton(provider =>
+            new PasswordResetMail(page, provider.GetRequiredService<SmtpMailSender>().SendAsync));
         services.AddHostedService<PasswordResetDelivery>();
     }
 

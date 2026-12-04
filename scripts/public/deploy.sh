@@ -2,13 +2,17 @@
 set -euo pipefail
 
 [[ $# == 3 && "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^[0-9a-f]{64}$ ]] || exit 2
-brevo_key=
+smtp_username=
+smtp_password=
 if [[ ! -t 0 ]]; then
-  IFS= read -r brevo_key || true
+  IFS= read -r smtp_username || true
+  IFS= read -r smtp_password || true
 fi
-if [[ -n "$brevo_key" && ! "$brevo_key" =~ ^[[:graph:]]+$ ]]; then
-  printf 'Invalid Brevo key format.\n' >&2
-  exit 2
+if [[ -n "$smtp_username" || -n "$smtp_password" ]]; then
+  if [[ ! "$smtp_username" =~ ^[[:graph:]]+$ || ! "$smtp_password" =~ ^[[:graph:]]+$ ]]; then
+    printf 'Invalid SMTP credential format.\n' >&2
+    exit 2
+  fi
 fi
 archive="$(realpath "$1")"
 revision="$2"
@@ -76,10 +80,11 @@ prepare_staging() {
     printf 'ASPNETCORE_ENVIRONMENT=Staging\nLearningKeyDirectory=/keys\n'
     printf 'ConnectionStrings__StagingLearning=Host=127.0.0.1;Port=55448;Database=verbulio_staging;Username=verbulio_staging;Password=%s\n' "$password"
     printf 'ConnectionStrings__StagingDeletionJournal=Host=127.0.0.1;Port=55448;Database=verbulio_staging_deletions;Username=verbulio_staging;Password=%s\n' "$password"
-    if [[ -n "$brevo_key" ]]; then
+    if [[ -n "$smtp_username" ]]; then
       printf 'EmailConfirmation__SendEnabled=true\n'
-      printf 'EmailConfirmation__BrevoApiKey=%s\n' "$brevo_key"
-      printf 'EmailConfirmation__Sender=verbulio@gitpush.app\n'
+      printf 'Mail__SmtpUsername=%s\n' "$smtp_username"
+      printf 'Mail__SmtpPassword=%s\n' "$smtp_password"
+      printf 'Mail__Sender=verbulio@gitpush.app\n'
       printf 'EmailConfirmation__PageUrl=https://verbulio.gitpush.app/potwierdz-adres\n'
       printf 'PasswordReset__SendEnabled=true\n'
       printf 'PasswordReset__PageUrl=https://verbulio.gitpush.app/nowe-haslo\n'
