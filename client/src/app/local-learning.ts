@@ -171,24 +171,29 @@ export class LocalLearning {
           this.pauseForConfirmation();
           return;
         }
-        this.blocked.set(false);
       }
 
       const saved = sessionStorage.getItem(this.activeSessionKey);
-      if (!saved) return;
-
-      try {
-        const current = await firstValueFrom(
-          this.http.get<Session>(`${this.api}/sessions/${saved}`),
-        );
-        if (!this.destroyRef.destroyed) this.restoreSession(current);
-      } catch (error) {
-        if (this.destroyRef.destroyed) return;
-        if (!(error instanceof HttpErrorResponse) || error.status !== 404) throw error;
-        sessionStorage.removeItem(this.activeSessionKey);
-        sessionStorage.removeItem(this.feedbackCheckpointKey);
+      if (saved) await this.loadSavedSession(saved);
+      if (this.destroyRef.destroyed) return;
+      if (this.blocked()) {
+        this.blocked.set(false);
+        if (!this.feedback()) this.focusMain();
       }
     });
+  }
+
+  private async loadSavedSession(saved: string): Promise<void> {
+    try {
+      const current = await firstValueFrom(
+        this.http.get<Session>(`${this.api}/sessions/${saved}`, { timeout: 10_000 }),
+      );
+      if (!this.destroyRef.destroyed) this.restoreSession(current);
+    } catch (error) {
+      if (this.destroyRef.destroyed) return;
+      if (!(error instanceof HttpErrorResponse) || error.status !== 404) throw error;
+      this.reset();
+    }
   }
 
   protected openCategories(): void {
@@ -452,6 +457,15 @@ export class LocalLearning {
 
   private pauseForConfirmation(): void {
     this.cancelAdvance();
+    this.session.set(null);
+    this.feedback.set(null);
+    this.latestSession = null;
+    this.pendingAttempt = null;
+    this.canRetry.set(false);
+    this.typed.set('');
+    this.selected.set(null);
+    this.choosingCategory.set(false);
+    this.emptyCategory.set(null);
     this.blocked.set(true);
     this.focusMain();
   }
