@@ -46,6 +46,7 @@ if (!string.IsNullOrWhiteSpace(journalConnection))
     builder.Services.AddSingleton<AccountDeletion>();
 }
 builder.Services.AddSingleton(TimeProvider.System);
+SmtpMailSender.Configure(builder.Services, builder.Configuration);
 builder.Services.AddEmailConfirmation(builder.Configuration);
 builder.Services.AddSingleton<PasswordResetStore>();
 PasswordResetDelivery.Configure(builder.Services, builder.Configuration);

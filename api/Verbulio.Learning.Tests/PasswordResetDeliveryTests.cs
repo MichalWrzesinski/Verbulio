@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -46,22 +44,13 @@ public sealed class PasswordResetDeliveryTests
     [Fact]
     public async Task MailUsesFragmentAndPreservesProviderOutcome()
     {
-        using var mail = new PasswordResetMail(new Uri("https://example.invalid/nowe-haslo"),
-            new BrevoMailSender("fixture-key", "sender@example.invalid", new Capture()));
+        var mail = new PasswordResetMail(new Uri("https://example.invalid/nowe-haslo"), (message, _) =>
+        {
+            Assert.Contains("https://example.invalid/nowe-haslo#token=a%26b", message.Text);
+            Assert.Equal("fixture@example.invalid", message.Recipient);
+            return Task.FromResult(MailSubmission.Accepted);
+        });
         Assert.Equal(MailSubmission.Accepted,
             await mail.SendAsync(new PasswordResetIssue("fixture@example.invalid", "a&b"), default));
-    }
-
-    private sealed class Capture : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
-            Assert.Contains("https://example.invalid/nowe-haslo#token=a%26b",
-                body.RootElement.GetProperty("textContent").GetString());
-            Assert.Equal("fixture@example.invalid", body.RootElement.GetProperty("to")[0].GetProperty("email").GetString());
-            return new HttpResponseMessage(HttpStatusCode.Created);
-        }
     }
 }

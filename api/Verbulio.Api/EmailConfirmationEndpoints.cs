@@ -1,4 +1,3 @@
-using System.Net.Mail;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authorization;
@@ -15,21 +14,16 @@ internal static class EmailConfirmationEndpoints
             return;
         }
 
-        var key = configuration["EmailConfirmation:BrevoApiKey"];
-        var sender = configuration["EmailConfirmation:Sender"];
-        if (string.IsNullOrWhiteSpace(key) || key.Any(char.IsWhiteSpace)
-            || !MailAddress.TryCreate(sender, out var address) || address.Address != sender
-            || !Uri.TryCreate(configuration["EmailConfirmation:PageUrl"], UriKind.Absolute, out var page)
+        if (!Uri.TryCreate(configuration["EmailConfirmation:PageUrl"], UriKind.Absolute, out var page)
             || page.Scheme != Uri.UriSchemeHttps || page.Fragment.Length != 0
             || page.Query.Length != 0 || page.UserInfo.Length != 0)
         {
-            throw new InvalidOperationException("Configure the confirmation mail sender, Brevo key and HTTPS page URL.");
+            throw new InvalidOperationException("Configure the HTTPS confirmation page URL.");
         }
 
-        services.AddSingleton(_ => new BrevoMailSender(key, address.Address));
         services.AddSingleton(provider =>
         {
-            var transport = provider.GetRequiredService<BrevoMailSender>();
+            var transport = provider.GetRequiredService<SmtpMailSender>();
             return new ConfirmationMail(page, transport.SendAsync);
         });
         services.AddSingleton<RegistrationConfirmationDelivery>();
