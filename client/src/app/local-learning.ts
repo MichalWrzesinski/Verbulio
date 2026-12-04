@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
@@ -15,6 +16,11 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { accountLearningStoragePrefix } from './account-learning-storage';
 import { LearningPreferences } from './learning-preferences';
+
+interface LearningAccess {
+  confirmationDeadline: string | null;
+  blocked: boolean;
+}
 
 interface Question {
   number: number;
@@ -76,7 +82,7 @@ const clientHeaders = { 'X-Verbulio-Client': 'local-learning' };
 
 @Component({
   selector: 'app-local-learning',
-  imports: [RouterLink],
+  imports: [DatePipe, RouterLink],
   templateUrl: './local-learning.html',
   styleUrl: './local-learning.css',
   host: { '(document:visibilitychange)': 'pauseWhenHidden()' },
@@ -110,6 +116,8 @@ export class LocalLearning {
   protected readonly selected = signal<number | null>(null);
   protected readonly canRetry = signal(false);
   protected readonly signInRequired = signal(false);
+  protected readonly learningAccess = signal<LearningAccess | null>(null);
+  protected readonly blocked = signal(false);
   protected readonly choosingCategory = signal(false);
   protected readonly categories = signal<Category[] | null>(null);
   protected readonly emptyCategory = signal<Category | null>(null);
@@ -148,25 +156,43 @@ export class LocalLearning {
           },
         });
     }
-    const saved = sessionStorage.getItem(this.activeSessionKey);
-    if (saved) {
-      void this.run(async () => {
-        try {
-          const current = await firstValueFrom(
-            this.http.get<Session>(`${this.api}/sessions/${saved}`),
-          );
-          if (this.destroyRef.destroyed) return;
-          this.restoreSession(current);
-        } catch (error) {
-          if (this.destroyRef.destroyed) return;
-          if (!(error instanceof HttpErrorResponse) || ![401, 404].includes(error.status)) {
-            throw error;
-          }
-          sessionStorage.removeItem(this.activeSessionKey);
-          sessionStorage.removeItem(this.feedbackCheckpointKey);
-          if (error.status === 401 && this.accountOwned) this.requireSignIn();
+    this.loadAccess();
+  }
+
+  protected loadAccess(): void {
+    void this.run(async () => {
+      if (this.accountOwned) {
+        const access = await firstValueFrom(
+          this.http.get<LearningAccess>(`${this.api}/access`, { timeout: 10_000 }),
+        );
+        if (this.destroyRef.destroyed) return;
+        this.learningAccess.set(access);
+        if (access.blocked) {
+          this.pauseForConfirmation();
+          return;
         }
-      });
+      }
+
+      const saved = sessionStorage.getItem(this.activeSessionKey);
+      if (saved) await this.loadSavedSession(saved);
+      if (this.destroyRef.destroyed) return;
+      if (this.blocked()) {
+        this.blocked.set(false);
+        if (!this.feedback()) this.focusMain();
+      }
+    });
+  }
+
+  private async loadSavedSession(saved: string): Promise<void> {
+    try {
+      const current = await firstValueFrom(
+        this.http.get<Session>(`${this.api}/sessions/${saved}`, { timeout: 10_000 }),
+      );
+      if (!this.destroyRef.destroyed) this.restoreSession(current);
+    } catch (error) {
+      if (this.destroyRef.destroyed) return;
+      if (!(error instanceof HttpErrorResponse) || error.status !== 404) throw error;
+      this.reset();
     }
   }
 
@@ -425,7 +451,23 @@ export class LocalLearning {
     this.pendingAttempt = null;
     this.feedback.set(null);
     this.canRetry.set(false);
+    this.blocked.set(false);
     this.signInRequired.set(true);
+  }
+
+  private pauseForConfirmation(): void {
+    this.cancelAdvance();
+    this.session.set(null);
+    this.feedback.set(null);
+    this.latestSession = null;
+    this.pendingAttempt = null;
+    this.canRetry.set(false);
+    this.typed.set('');
+    this.selected.set(null);
+    this.choosingCategory.set(false);
+    this.emptyCategory.set(null);
+    this.blocked.set(true);
+    this.focusMain();
   }
 
   private async run(action: () => Promise<void>): Promise<void> {
@@ -442,6 +484,15 @@ export class LocalLearning {
       }
 
       const apiError = error instanceof HttpErrorResponse ? error.error : null;
+      if (
+        this.accountOwned &&
+        error instanceof HttpErrorResponse &&
+        error.status === 403 &&
+        apiError?.code === 'email_confirmation_required'
+      ) {
+        this.pauseForConfirmation();
+        return;
+      }
       this.error.set(
         typeof apiError?.title === 'string' ? apiError.title : 'Nie udało się połączyć z serwerem.',
       );

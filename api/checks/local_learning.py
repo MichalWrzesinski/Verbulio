@@ -554,6 +554,27 @@ def exercise_email_confirmation(container, owner, other, anonymous, account, oth
 
     owner_id = uuid.UUID(account["id"])
     peer_id = uuid.UUID(other_account["id"])
+    access = ACCOUNT + "/learning/access"
+    categories = ACCOUNT + "/learning/categories"
+    anonymous.request(access, 401)
+    grace = owner.request(access)
+    assert grace["blocked"] is False and grace["confirmationDeadline"]
+    started = owner.request(ACCOUNT_LEARNING, method="POST")
+    session_path = f"{ACCOUNT_LEARNING}/{started['id']}"
+    submission = pilot_answer(started["question"])
+    submission_key = str(uuid.uuid4())
+    sql(f"UPDATE accounts SET created_at = now() - interval '7 days' WHERE id = '{owner_id}'")
+    assert owner.request(access)["blocked"] is True
+    assert other.request(access)["blocked"] is False
+    for method, route, body in [
+        ("GET", categories, None),
+        ("POST", ACCOUNT_LEARNING, None),
+        ("GET", session_path, None),
+        ("POST", session_path + "/answers", submission),
+        ("POST", session_path + "/end", None),
+    ]:
+        assert owner.request(route, 403, method, body, submission_key)["code"] == "email_confirmation_required"
+    assert owner.request(ACCOUNT + "/settings/account")["emailConfirmed"] is False
     sql(f"UPDATE accounts SET email_confirmation_digest = decode('{digest}', 'hex'), "
         f"email_confirmation_expires_at = now() + interval '1 minute' WHERE id = '{owner_id}'")
     path = endpoint + "/confirm"
@@ -567,6 +588,9 @@ def exercise_email_confirmation(container, owner, other, anonymous, account, oth
     assert sql(f"SELECT email_confirmed_at IS NULL FROM accounts WHERE id = '{peer_id}'") == "t"
     contact = ACCOUNT + "/settings/account"
     assert owner.request(contact)["emailConfirmed"] is True
+    assert owner.request(access) == {"confirmationDeadline": None, "blocked": False}
+    assert isinstance(owner.request(categories), list)
+    assert owner.request(session_path) == started
     assert other.request(contact)["emailConfirmed"] is False
     print("Account confirmation HTTPS endpoint, replay rejection and disabled delivery passed.")
 

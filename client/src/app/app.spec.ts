@@ -222,6 +222,51 @@ describe('Public navigation', () => {
     );
   });
 
+  it('shows the deadline and switches to the confirmation screen when access expires', async () => {
+    const harness = await RouterTestingHarness.create('/nauka');
+    const requests = TestBed.inject(HttpTestingController);
+    const learning = '/api/v1/local-account/learning';
+    requests.expectOne('/api/v1/local-account/settings/learning').flush({ autoAdvance: false });
+    requests.expectOne(learning + '/access').flush({
+      confirmationDeadline: '2026-12-10T12:00:00Z',
+      blocked: false,
+    });
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    const page = harness.routeNativeElement!;
+    expect(page.querySelector('.notice')?.textContent).toContain('10.12.2026');
+    const start = page.querySelector<HTMLButtonElement>('button.btn--primary')!;
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(start.disabled).toBe(false);
+    });
+    start.click();
+    await Promise.resolve();
+    requests
+      .expectOne((request) => request.url === learning + '/sessions')
+      .flush({ code: 'email_confirmation_required' }, { status: 403, statusText: 'Forbidden' });
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(page.textContent).toContain('Twoje postępy są zapisane');
+    expect(page.querySelector<HTMLAnchorElement>('.btn--primary')?.getAttribute('href')).toBe(
+      '/ustawienia',
+    );
+    const refresh = page.querySelector<HTMLButtonElement>('button.link')!;
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(refresh.disabled).toBe(false);
+    });
+    refresh.click();
+    requests.expectOne(learning + '/access').flush({ confirmationDeadline: null, blocked: false });
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(page.querySelector('button.btn--primary')?.textContent).toContain('Ćwicz dalej');
+    expect(page.querySelector('.notice')).toBeNull();
+  });
+
   it('clears a reset link without showing credential fields on HTTP', async () => {
     const harness = await RouterTestingHarness.create('/nowe-haslo#token=' + 'a'.repeat(43));
     const router = TestBed.inject(Router);
