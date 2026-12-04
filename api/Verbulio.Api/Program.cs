@@ -299,10 +299,15 @@ account.MapPut("/settings/learning", async (LearningPreferencesUpdate update, Cl
         ? Results.Ok(preferences)
         : Results.Unauthorized();
 }).RequireAuthorization(accountOnly).AddEndpointFilter(RequireLocalClient);
-account.MapGet("/learning/categories", async (ClaimsPrincipal user, SessionStore store, CancellationToken cancellationToken) =>
-    Results.Ok(await store.CategoriesAsync(Owner(user), StartingLevel(user), cancellationToken)))
-    .RequireAuthorization(accountOnly);
-MapLearningSessions(account.MapGroup("/learning/sessions").RequireAuthorization(accountOnly), accountOwned: true);
+var accountLearning = account.MapGroup("/learning").RequireAuthorization(accountOnly);
+accountLearning.MapGet("/access", async (ClaimsPrincipal user, AccountSettingsStore store, CancellationToken cancellationToken) =>
+    await store.ReadLearningAccessAsync(Owner(user), cancellationToken) is { } access
+        ? Results.Ok(access)
+        : Results.Unauthorized());
+var exercises = accountLearning.MapGroup("").AddEndpointFilter(RequireLearningAccess);
+exercises.MapGet("/categories", async (ClaimsPrincipal user, SessionStore store, CancellationToken cancellationToken) =>
+    Results.Ok(await store.CategoriesAsync(Owner(user), StartingLevel(user), cancellationToken)));
+MapLearningSessions(exercises.MapGroup("/sessions"), accountOwned: true);
 account.MapPost("/login", async (LoginRequest request, HttpContext http, AccountCredentials credentials,
     AccountSessions store, PartitionedRateLimiter<string> emailLimiter, ILogger<AccountSessions> logger,
     CancellationToken cancellationToken) =>
@@ -545,6 +550,18 @@ static Guid Owner(ClaimsPrincipal account) => Guid.Parse(account.FindFirstValue(
 
 static IResult Problem(int status, string code, string title) =>
     Results.Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?> { ["code"] = code });
+
+static async ValueTask<object?> RequireLearningAccess(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+{
+    var http = context.HttpContext;
+    var access = await http.RequestServices.GetRequiredService<AccountSettingsStore>()
+        .ReadLearningAccessAsync(Owner(http.User), http.RequestAborted);
+    if (access is null) return Results.Unauthorized();
+
+    return access.Blocked
+        ? Problem(403, "email_confirmation_required", "Potwierdź adres e-mail, aby wrócić do nauki.")
+        : await next(context);
+}
 
 static ValueTask<object?> RequireLocalClient(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
     context.HttpContext.Request.Headers["X-Verbulio-Client"] == "local-learning"

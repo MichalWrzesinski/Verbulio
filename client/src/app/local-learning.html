@@ -1,4 +1,45 @@
-@if (question(); as question) {
+@if (blocked()) {
+  <div class="app">
+    <header class="topbar">
+      <a class="brand brand--mark" routerLink="/" aria-label="Verbulio, strona startowa">
+        <img src="brand/mark.svg" alt="" />
+      </a>
+      <a class="link" routerLink="/profil">Profil</a>
+    </header>
+    <main #main class="focus-screen" id="tresc" tabindex="-1">
+      <div class="big-ic" aria-hidden="true">
+        <svg
+          class="i"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          focusable="false"
+        >
+          <rect x="2.5" y="4.5" width="15" height="11" rx="2.5" />
+          <path d="M3.5 6l6.5 5 6.5-5" />
+        </svg>
+      </div>
+      <div class="stack">
+        <h1 class="h1">Potwierdź adres <span class="nw">e-mail</span></h1>
+        <p class="lead">
+          Nauka jest wstrzymana do potwierdzenia adresu e-mail. Twoje postępy są zapisane.
+        </p>
+      </div>
+      <div class="actions">
+        <a class="key btn btn--primary" routerLink="/ustawienia">Przejdź do potwierdzenia adresu</a>
+        <button type="button" class="link" [disabled]="busy()" (click)="loadAccess()">
+          Sprawdź potwierdzenie
+        </button>
+      </div>
+      @if (error()) {
+        <p class="fb fb--bad" role="alert">{{ error() }}</p>
+      }
+    </main>
+  </div>
+} @else if (question(); as question) {
   @let result = feedback();
   @let summary = session()!.summary;
   <div class="app app--session">
@@ -341,7 +382,22 @@
       @if (signInRequired()) {
         <p>Twoja sesja wygasła lub potrzebujesz zalogować się do konta.</p>
         <a class="key btn btn--primary" routerLink="/logowanie">Zaloguj się</a>
+      } @else if (accountOwned && !learningAccess()) {
+        @if (error()) {
+          <p class="fb fb--bad" role="alert">{{ error() }}</p>
+          <button type="button" class="key btn btn--secondary" (click)="loadAccess()">
+            Spróbuj ponownie
+          </button>
+        } @else {
+          <p role="status">Sprawdzam dostęp do nauki…</p>
+        }
       } @else {
+        @if (learningAccess()?.confirmationDeadline; as deadline) {
+          <aside class="notice" aria-label="Potwierdzenie adresu e-mail">
+            <p>Potwierdź adres e-mail do {{ deadline | date: 'dd.MM.yyyy, HH:mm' }}.</p>
+            <a class="link" routerLink="/ustawienia">Potwierdź adres e-mail</a>
+          </aside>
+        }
         <div class="actions">
           <button type="button" class="key btn btn--primary" [disabled]="busy()" (click)="start()">
             Ćwicz dalej
