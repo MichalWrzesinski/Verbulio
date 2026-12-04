@@ -17,6 +17,8 @@ internal sealed record TransactionalMail(string Recipient, string Subject, strin
 internal sealed partial class SmtpMailSender(string username, string password, MailAddress sender,
     ILogger<SmtpMailSender> logger)
 {
+    private const int TimeoutMilliseconds = 10_000;
+
     internal static void Configure(IServiceCollection services, IConfiguration configuration)
     {
         if (!configuration.GetValue<bool>("EmailConfirmation:SendEnabled") &&
@@ -54,6 +56,7 @@ internal sealed partial class SmtpMailSender(string username, string password, M
         using var client = new SmtpClient("smtp-relay.brevo.com", 2525)
         {
             EnableSsl = true,
+            Timeout = TimeoutMilliseconds,
             Credentials = new NetworkCredential(username, password),
         };
         using var mail = new MailMessage
@@ -67,7 +70,7 @@ internal sealed partial class SmtpMailSender(string username, string password, M
         mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(message.Html, Encoding.UTF8, MediaTypeNames.Text.Html));
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(TimeoutMilliseconds);
         try
         {
             await submit(client, mail, timeout.Token);

@@ -22,6 +22,7 @@ public sealed class SmtpMailSenderTests
             Assert.Equal("smtp-relay.brevo.com", client.Host);
             Assert.Equal(2525, client.Port);
             Assert.True(client.EnableSsl);
+            Assert.Equal(10_000, client.Timeout);
             var credentials = Assert.IsType<NetworkCredential>(client.Credentials);
             Assert.Equal("fixture-login", credentials.UserName);
             Assert.Equal("fixture-key", credentials.Password);
